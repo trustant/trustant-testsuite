@@ -1,0 +1,24 @@
+{
+  "name": "trustant-testsuite",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Playwright test suite for Trustant Desktop (port 8910)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/trustant/trustant-testsuite.git"
+  },
+  "scripts": {
+    "test": "playwright test --project=default",
+    "test:api": "playwright test --project=default tests/api",
+    "test:ui": "playwright test --project=default tests/ui",
+    "test:e2e": "playwright test --project=e2e",
+    "test:headed": "playwright test --project=default --headed",
+    "report": "playwright show-report",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@types/node": "^26.6.10",
+    "typescript": "^7.0.2"
+  }
+}
