@@ -33,13 +33,19 @@ export default defineConfig({
       fullyParallel: false,
       workers: 1,
       retries: Number(process.env.E2E_RETRIES ?? 0),
-      timeout: Number(process.env.E2E_TIMEOUT_MIN ?? 45) * 60_000,
+      timeout: Number(process.env.E2E_TIMEOUT_MIN ?? 90) * 60_000,
       expect: { timeout: 30_000 },
       use: {
         ...devices['Desktop Chrome'],
         channel,
         viewport: { width: 1600, height: 1000 },
-        trace: 'on',
+        // Off by default: saving the trace waits for the TruACP chat's
+        // never-ending streamed responses, so the test hangs after it passed.
+        // E2E_TRACE=1 turns it on for debugging a run that fails earlier.
+        trace: process.env.E2E_TRACE === '1' ? 'on' : 'off',
+        // Screenshots of pages embedding the launched Vite app hang in the
+        // driver (Playwright's timeouts do not fire).
+        screenshot: 'off',
         actionTimeout: 30_000,
         navigationTimeout: 120_000,
       },

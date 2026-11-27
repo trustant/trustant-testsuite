@@ -2,6 +2,29 @@
 
 Playwright test suite for **Trustant Desktop**, the private AI workbench served on port **8910**.
 
+## How to run the tests
+
+Trustant must already be running on port 8910.
+
+```bash
+npm install
+
+# Safe suite (API + UI, never changes your workspace), about 2 min
+PW_CHANNEL=chrome npm test
+
+# Real full-stack e2e: trureact app with PostgreSQL, Redis, S3 and Milvus
+# (creates and then deletes an app, uses AI credits), about 6-30 min
+caffeinate -i env PW_CHANNEL=chrome npm run test:e2e
+
+# HTML report of the last run
+npm run report
+```
+
+`PW_CHANNEL=chrome` uses your installed Google Chrome. Without it, run `npx playwright install chromium` first.
+`caffeinate -i` keeps the Mac awake during the long e2e run. See [Configuration](#configuration) for all options.
+
+Latest results: **70/70** default tests and the **full-stack e2e** passed. See [Results.md](Results.md).
+
 `http://localhost:8910` (forwarded from the Lima VM) redirects to
 `http://trustant.127.0.0.1.nip.io:8910/`, and the suite talks to that host directly.
 When an application is launched, Trustant also serves two more hosts on the same domain:
@@ -37,7 +60,9 @@ clear message if the app is not reachable.
 | `E2E_KEEP_APP` | `0` | `1` keeps the app created by the e2e, for debugging |
 | `E2E_PROMPT` | see [fixtures/prompts.ts](fixtures/prompts.ts) | Override the request sent to the agent |
 | `E2E_AGENT_TIMEOUT_MIN` | `30` | How long to wait for the agent to finish its work |
-| `E2E_TIMEOUT_MIN` | `45` | Total timeout of an e2e test |
+| `E2E_FOLLOW_UPS` | `3` | If some services are not `OK` after the agent stops, how many times to ask it to continue |
+| `E2E_TIMEOUT_MIN` | `90` | Total timeout of an e2e test |
+| `E2E_TRACE` | `0` | `1` records a Playwright trace of the e2e (debug only: saving it can hang at the end) |
 | `E2E_RETRIES` | `0` | Retries of the e2e (each retry is another full AI run) |
 
 ## Projects and safety
@@ -150,11 +175,16 @@ The suite has two Playwright projects:
    the agent for a *Service Check* section on the home page that does a real write/read round-trip on
    **PostgreSQL, Redis, S3 and Milvus**, with one element per service:
    `data-testid="svc-postgresql|svc-redis|svc-s3|svc-milvus"`, showing `OK` or `FAIL: …`.
-4. Waits until the agent has finished: the send button leaves its `sending` state and stays idle for
-   20 s. Permission requests are approved automatically as they appear. The chat transcript is
-   attached to the report.
-5. Opens the live preview (`vite.<domain>`) and polls until **all four services report `OK`**. It
-   then checks the same result inside the editor's preview pane and attaches a screenshot.
+4. Waits until the agent has finished: its activity row and Stop button are gone and the chat stays
+   idle for 20 s. Permission requests are approved automatically as they appear. The chat transcript
+   of every round is saved as `agent-transcript-round<N>.txt` and attached to the report.
+5. Opens the live preview (`vite.<domain>`) and reads the four service lines. If any line is not
+   `OK`, it sends the agent a follow-up with the current results and waits again, up to
+   `E2E_FOLLOW_UPS` times. Then it asserts that **all four services report `OK`**, and checks the
+   same result inside the editor's preview pane. The e2e takes no screenshots, because
+   `page.screenshot()` hangs on pages that embed the Vite app. Tracing is off by default,
+   because saving the trace waits forever on the chat's streamed responses. Set `E2E_TRACE=1`
+   to debug a run that fails before that point.
 6. **Undeploy** and **Delete** the app from the list, and verifies it is gone. A best-effort API
    cleanup in `afterAll` also stops the launch and removes the app if the test failed half-way.
 
@@ -162,7 +192,11 @@ Prerequisites:
 - an AI provider configured with credits (the agent does the work);
 - the platform services (PostgreSQL, Redis, S3, Milvus) enabled for the workspace.
 
-Expect 10–30 minutes per run.
+Expect 10–30 minutes per run. On macOS, keep the Mac awake during the run, or sleep will break it:
+
+```bash
+caffeinate -i env PW_CHANNEL=chrome npm run test:e2e
+```
 
 ## Layout
 

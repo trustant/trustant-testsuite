@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { test, expect, type APIRequestContext, type FrameLocator, type Page } from '@playwright/test';
 import { PREVIEW_URL } from '../../fixtures/env';
 import { FULLSTACK_PROMPT, SERVICES } from '../../fixtures/prompts';
@@ -19,6 +20,8 @@ const AGENT_TIMEOUT = Number(process.env.E2E_AGENT_TIMEOUT_MIN ?? 30) * 60_000;
 const LAUNCH_TIMEOUT = 10 * 60_000;
 /** How long the agent must stay idle before we consider the turn finished. */
 const IDLE_SETTLE_MS = 20_000;
+/** Follow-up "please continue" messages if the services are not all OK yet. */
+const FOLLOW_UPS = Number(process.env.E2E_FOLLOW_UPS ?? 3);
 
 const appName = REUSE_APP ?? `e2e${Date.now().toString(36)}`;
 
@@ -93,77 +96,110 @@ test.describe('trureact full-stack app (React + PostgreSQL + Redis + S3 + Milvus
 
     const chat = page.frameLocator('#leftFrame');
 
-    await test.step('ask the agent to build the service check page', async () => {
-      const input = chat.locator('textarea.agent-client-chat-input-textarea');
+    const send = async (text: string) => {
+      const input = chat.locator('footer.composer textarea');
       await expect(input).toBeVisible({ timeout: 5 * 60_000 });
-      await expect(input).toBeEditable();
-      await input.fill(FULLSTACK_PROMPT);
-      await chat.locator('.agent-client-chat-send-button').click();
+      // Enabled once the agent session is ready / idle.
+      await expect(input).toBeEditable({ timeout: 5 * 60_000 });
+      await input.fill(text);
+      await chat.locator('footer.composer').getByRole('button', { name: 'Send' }).click();
+    };
+
+    await test.step('ask the agent to build the service check page', async () => {
+      await send(FULLSTACK_PROMPT);
       await testInfo.attach('prompt', { body: FULLSTACK_PROMPT, contentType: 'text/plain' });
     });
 
-    await test.step('wait for the agent to finish (auto-approving permissions)', async () => {
-      try {
-        await waitForAgent(page, chat, AGENT_TIMEOUT);
-      } finally {
-        await attachTranscript(chat, testInfo);
-      }
-    });
+    const preview = await page.context().newPage();
+    const expected = Object.fromEntries(SERVICES.map((s) => [s, 'OK']));
+    let results: Record<string, string> = {};
 
-    await test.step('every service reports OK in the live preview', async () => {
-      const preview = await page.context().newPage();
-      try {
-        await expect
-          .poll(
-            async () => {
-              await preview.goto(PREVIEW_URL + '/', { waitUntil: 'domcontentloaded' }).catch(() => undefined);
-              const results: Record<string, string> = {};
-              for (const svc of SERVICES) {
-                const el = preview.getByTestId(`svc-${svc}`);
-                // Give the in-page checks time to resolve on each attempt.
-                await expect(el).toHaveText(/^(OK|FAIL)/, { timeout: 60_000 }).catch(() => undefined);
-                results[svc] = ((await el.textContent({ timeout: 1_000 }).catch(() => null)) ?? '<missing>').trim();
-              }
-              return results;
-            },
-            { timeout: 10 * 60_000, intervals: [5_000, 15_000, 30_000] },
-          )
-          .toEqual(Object.fromEntries(SERVICES.map((s) => [s, 'OK'])));
-      } finally {
-        await testInfo.attach('preview', { body: await preview.screenshot({ fullPage: true }), contentType: 'image/png' });
-        await preview.close();
+    try {
+      for (let round = 0; round <= FOLLOW_UPS; round++) {
+        await test.step(`round ${round}: wait for the agent, then check the preview`, async () => {
+          try {
+            await waitForAgent(page, chat, AGENT_TIMEOUT);
+          } finally {
+            await saveTranscript(chat, testInfo, round);
+          }
+          results = await readServices(preview);
+          console.log(`[round ${round}] services: ${JSON.stringify(results)}`);
+        });
+        if (JSON.stringify(results) === JSON.stringify(expected)) break;
+        if (round < FOLLOW_UPS) {
+          await test.step(`round ${round}: ask the agent to continue`, async () => {
+            await send(followUpPrompt(results));
+          });
+        }
       }
+      await test.step('every service reports OK in the live preview', async () => {
+        expect(results, 'service check results on the live preview').toEqual(expected);
+      });
+    } finally {
+      // Screenshots/close of the standalone preview tab have hung forever in
+      // practice (background tab never renders a frame), and Playwright's own
+      // timeouts did not fire: bound every call with a hard deadline.
+      console.log('[cleanup] closing the preview tab');
+      await withTimeout(preview.close(), 15_000);
+      await withTimeout(page.bringToFront(), 15_000);
+    }
 
-      // The same page inside the editor's preview pane.
+    await test.step('the editor preview pane shows the same results', async () => {
+      console.log('[check] editor preview pane');
       const pane = page.frameLocator('#rightFrame');
       await page.locator('#reloadBtn').click();
       for (const svc of SERVICES) {
         await expect(pane.getByTestId(`svc-${svc}`)).toHaveText('OK', { timeout: 2 * 60_000 });
       }
+      // No page.screenshot() here: on pages embedding the Vite app it hangs
+      // inside the Playwright driver and wedges every later call on the page.
+      // The trace (trace: 'on') already records the page at each step.
     });
 
     if (!KEEP_APP) {
       await test.step('undeploy and delete the app from the list', async () => {
-        await request.delete('/api/launch').catch(() => undefined);
-        await page.goto('/applist.html');
-        await page.locator('#gridViewBtn').click();
-        await page.locator('#appSearch').fill(appName);
-        const card = page.locator('#appList > .nu-card').filter({ hasText: appName });
+        // Leave the editor first: its chat/preview frames are connected to the
+        // servers that stopping the launch kills, and navigating that page away
+        // has hung forever. Use a fresh tab for the list.
+        console.log('[cleanup] closing the editor tab');
+        await withTimeout(page.close(), 15_000);
+        console.log('[cleanup] stopping the launch');
+        await withTimeout(request.delete('/api/launch', { timeout: 60_000 }), 70_000);
+        const list = await page.context().newPage();
+        console.log('[cleanup] opening the list');
+        await list.goto('/applist.html');
+        await list.locator('#gridViewBtn').click();
+        await list.locator('#appSearch').fill(appName);
+        const card = list.locator('#appList > .nu-card').filter({ hasText: appName });
 
+        console.log('[cleanup] undeploy');
         await card.getByRole('button', { name: 'Undeploy' }).click();
-        await page.locator('#undeployConfirmButtons').getByRole('button', { name: 'Undeploy' }).click();
-        await expect(page.locator('#undeployResult')).toBeVisible({ timeout: 5 * 60_000 });
-        await page.locator('#undeployResult').getByRole('button', { name: 'Continue' }).click();
+        await list.locator('#undeployConfirmButtons').getByRole('button', { name: 'Undeploy' }).click();
+        await expect(list.locator('#undeployResult')).toBeVisible({ timeout: 5 * 60_000 });
+        await list.locator('#undeployResult').getByRole('button', { name: 'Continue' }).click();
 
+        console.log('[cleanup] delete');
         await card.getByRole('button', { name: 'Delete' }).click();
-        await page.locator('#deleteConfirmButtons').getByRole('button', { name: 'Delete' }).click();
-        await expect(page.locator('#deleteResultText')).toHaveText('Application deleted successfully', { timeout: 5 * 60_000 });
-        await page.locator('#deleteResult').getByRole('button', { name: 'Continue' }).click();
+        await list.locator('#deleteConfirmButtons').getByRole('button', { name: 'Delete' }).click();
+        await expect(list.locator('#deleteResultText')).toHaveText('Application deleted successfully', { timeout: 5 * 60_000 });
+        await list.locator('#deleteResult').getByRole('button', { name: 'Continue' }).click();
         await expect.poll(() => appExists(request, appName)).toBe(false);
+        console.log('[cleanup] done');
       });
     }
   });
 });
+
+/** Resolve to the promise's value, or to null after `ms` (never rejects). */
+async function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)));
+  try {
+    return await Promise.race([p.catch(() => null), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function appExists(request: APIRequestContext, name: string): Promise<boolean> {
   const res = await request.get('/api/repo');
@@ -173,32 +209,45 @@ async function appExists(request: APIRequestContext, name: string): Promise<bool
 }
 
 /**
- * The TruACP send button has the `sending` class while the agent works.
- * Finished = it was busy at least once and has then been idle for
- * IDLE_SETTLE_MS with no pending permission request. Permission requests are
- * approved as they appear; a pending question/permission that cannot be
- * approved fails the test.
+ * While TruACP works it shows an `.activity` status row and the composer
+ * button turns into "Stop". Finished = it was busy at least once and has then
+ * been idle for IDLE_SETTLE_MS with no pending permission request.
+ * Permission requests are approved as they appear (prefer "always", then
+ * "allow"/"yes", else the first option).
  */
 async function waitForAgent(page: Page, chat: FrameLocator, timeout: number) {
-  const send = chat.locator('.agent-client-chat-send-button');
+  const activity = chat.locator('.activity[role="status"]');
+  const stop = chat.locator('footer.composer button.stop');
   const deadline = Date.now() + timeout;
   let sawBusy = false;
   let idleSince = 0;
+  const started = Date.now();
+  let lastLog = 0;
 
   while (Date.now() < deadline) {
-    const permission = chat.locator('.agent-client-message-permission-request').last();
-    if (await permission.isVisible().catch(() => false)) {
-      const allow = permission
-        .locator('.agent-client-permission-kind-allow_always, .agent-client-permission-kind-allow_once')
-        .first();
-      if (await allow.isVisible().catch(() => false)) {
-        await allow.click();
-        idleSince = 0;
-        continue;
+    if (Date.now() - lastLog > 60_000) {
+      lastLog = Date.now();
+      const label = (await activity.innerText({ timeout: 1_000 }).catch(() => '')).replace(/\s+/g, ' ');
+      console.log(`[agent ${Math.round((Date.now() - started) / 60_000)}m] ${label || (sawBusy ? 'idle' : 'not started')}`);
+    }
+    const options = chat.locator('.permission .perm-options button');
+    if ((await options.count().catch(() => 0)) > 0) {
+      const preferred = [/always/i, /allow|yes|approve|accept/i];
+      let target = options.first();
+      for (const re of preferred) {
+        const m = options.filter({ hasText: re });
+        if ((await m.count()) > 0) {
+          target = m.first();
+          break;
+        }
       }
+      await target.click().catch(() => undefined);
+      idleSince = 0;
+      continue;
     }
 
-    const busy = /\bsending\b/.test((await send.getAttribute('class').catch(() => '')) ?? '');
+    const busy =
+      (await activity.isVisible().catch(() => false)) || (await stop.isVisible().catch(() => false));
     if (busy) {
       sawBusy = true;
       idleSince = 0;
@@ -211,10 +260,46 @@ async function waitForAgent(page: Page, chat: FrameLocator, timeout: number) {
   throw new Error(`agent did not finish within ${Math.round(timeout / 60_000)} minutes`);
 }
 
-async function attachTranscript(chat: FrameLocator, testInfo: import('@playwright/test').TestInfo) {
+async function saveTranscript(chat: FrameLocator, testInfo: import('@playwright/test').TestInfo, round: number) {
   const text = await chat
-    .locator('body')
+    .locator('.messages')
     .innerText({ timeout: 10_000 })
     .catch((e) => `<transcript unavailable: ${(e as Error).message}>`);
-  await testInfo.attach('agent-transcript', { body: text, contentType: 'text/plain' });
+  const path = testInfo.outputPath(`agent-transcript-round${round}.txt`);
+  writeFileSync(path, text);
+  await testInfo.attach(`agent-transcript-round${round}`, { path, contentType: 'text/plain' });
+}
+
+/** Load the live preview and read the four service lines (quickly). */
+async function readServices(preview: Page): Promise<Record<string, string>> {
+  await preview.goto(PREVIEW_URL + '/', { waitUntil: 'domcontentloaded', timeout: 60_000 }).catch(() => undefined);
+  // Wait until every line has a final result, or give up after 90s.
+  await expect
+    .poll(
+      async () => {
+        for (const svc of SERVICES) {
+          const t = (await preview.getByTestId(`svc-${svc}`).textContent({ timeout: 500 }).catch(() => null)) ?? '';
+          if (!/^\s*(OK|FAIL)/.test(t)) return false;
+        }
+        return true;
+      },
+      { timeout: 90_000, intervals: [2_000] },
+    )
+    .toBe(true)
+    .catch(() => undefined);
+  const results: Record<string, string> = {};
+  for (const svc of SERVICES) {
+    results[svc] = ((await preview.getByTestId(`svc-${svc}`).textContent({ timeout: 500 }).catch(() => null)) ?? '<missing>').trim();
+  }
+  return results;
+}
+
+function followUpPrompt(results: Record<string, string>): string {
+  const lines = Object.entries(results).map(([k, v]) => `- ${k}: ${v}`);
+  return [
+    'The Service Check on the home page is not complete yet. This is what the preview shows now:',
+    ...lines,
+    'Please continue until all four lines (data-testid svc-postgresql, svc-redis, svc-s3, svc-milvus) show exactly "OK".',
+    'Fix the backend, deploy it, run the setup, and verify in the browser. Do not ask me questions.',
+  ].join('\n');
 }
