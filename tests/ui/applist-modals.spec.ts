@@ -11,10 +11,12 @@ test.describe('Add App modal (New application from a starter)', () => {
     await expect(page.locator('#starterLoading')).toHaveCount(0);
   });
 
-  test('lists starters plus "My Application Starter"', async ({ page }) => {
+  test('lists starters plus "Lovable project repo" and "My Application Starter"', async ({ page }) => {
     const radios = page.locator('input[name="starterChoice"]');
-    await expect(radios).toHaveCount(3);
+    // 2 starters from /api/starters + built-in Lovable + own starter.
+    await expect(radios).toHaveCount(4);
     await expect(page.locator('#starterList')).toContainText('trureact — React Generic Starter');
+    await expect(page.locator('#starterList')).toContainText('Lovable project repo');
     await expect(page.locator('#starterList')).toContainText('My Application Starter');
     // First starter is preselected and drives the form.
     await expect(radios.first()).toBeChecked();
