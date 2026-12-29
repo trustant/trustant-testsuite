@@ -1,0 +1,188 @@
+# Runs the safe suite (the "default" Playwright project) against a Trustant
+# started on the runner from its sources. The runner is a native Ubuntu host, so
+# Trustant's start.sh installs everything on it: the cluster, ollama and the
+# tools. No AI model is called, and no secret is needed. The "e2e" project spends
+# AI credits, so it does not run here.
+
+name: Test Suite
+
+on:
+  pull_request:
+    paths-ignore: ['**.md']
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+    inputs:
+      trustant_ref:
+        description: Trustant branch or tag to test
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testsuite-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Fails in a minute on a type error, before Trustant is installed.
+  typecheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx playwright test --list
+
+  testsuite:
+    needs: typecheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      TRUSTANT_REF: ${{ inputs.trustant_ref || 'main' }}
+      TRUSTANT_URL: http://trustant.127.0.0.1.nip.io:8910
+
+    steps:
+      # The cluster package is about 4 GB and ollama 1.5 GB, plus the images.
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Checkout the test suite
+        uses: actions/checkout@v7
+        with:
+          path: testsuite
+          persist-credentials: false
+
+      - name: Download Trustant (${{ env.TRUSTANT_REF }})
+        uses: actions/checkout@v7
+        with:
+          repository: trustant/trustant
+          ref: ${{ env.TRUSTANT_REF }}
+          submodules: recursive
+          path: trustant
+          persist-credentials: false
+
+      - name: Resolve the download cache key
+        id: dist
+        working-directory: trustant
+        run: |
+          ollama="$(grep -m1 '^ARG OLLAMA_VERSION=' image/Dockerfile | cut -d= -f2 | tr -d ' ')"
+          package="$(head -n1 main/truserverless.txt | tr -d '[:space:]')"
+          echo "key=dist-$(dpkg --print-architecture)-${package}-ollama-${ollama}" >>"$GITHUB_OUTPUT"
+
+      # start.sh skips both big downloads when they are already in dist/.
+      - name: Cache the downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            trustant/dist/truserverless_*.deb
+            trustant/dist/ollama-*.tar.zst
+          key: ${{ steps.dist.outputs.key }}
+
+      # -v installs everything and ends without starting Trustant. With no
+      # terminal on stdin a prompt fails instead of hanging.
+      - name: Install Trustant
+        timeout-minutes: 45
+        working-directory: trustant
+        run: ./start.sh -v </dev/null
+
+      - name: Start Trustant
+        working-directory: trustant
+        run: |
+          nohup ./run.sh </dev/null >run.log 2>&1 &
+          echo "TRUSTANT_PID=$!" >>"$GITHUB_ENV"
+
+      - name: Wait for Trustant
+        timeout-minutes: 12
+        run: |
+          stopped() { ! kill -0 "$TRUSTANT_PID" 2>/dev/null; }
+          until curl -fsS -m 10 "$TRUSTANT_URL/api/version" 2>/dev/null; do
+            if stopped; then echo "::error::Trustant stopped while starting"; exit 1; fi
+            sleep 5
+          done
+          echo
+          until [[ "$(curl -fsS -m 10 "$TRUSTANT_URL/api/initstatus" | jq -r .initializing)" == "false" ]]; do
+            if stopped; then echo "::error::Trustant stopped while initializing"; exit 1; fi
+            sleep 5
+          done
+
+      # A new workspace has no AI provider, and a smoke test requires one. The
+      # suite never calls a model, so a placeholder is enough.
+      - name: Add a placeholder AI provider
+        working-directory: trustant/main
+        run: |
+          set -a; source ./.env; set +a
+          # A relative WORKSPACE_DIR is relative to main/, this directory.
+          config="$WORKSPACE_DIR/trustant.json"
+          [[ -s "$config" ]] || echo '{}' >"$config"
+          jq '.provider = "private" | .pi = {"default": "ci-model"}' "$config" >"$config.tmp"
+          mv "$config.tmp" "$config"
+          curl -fsS "$TRUSTANT_URL/api/configuration" \
+            | jq -e '.provider == "private" and .pi.default == "ci-model"' >/dev/null
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: testsuite/package-lock.json
+
+      - name: Install the test suite
+        working-directory: testsuite
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run the safe suite
+        working-directory: testsuite
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: results.json
+        run: npm test -- --reporter=list,html,json
+
+      - name: Summary
+        if: always()
+        run: |
+          results=testsuite/results.json
+          if [[ -f "$results" ]]; then
+            version="$(curl -fsS -m 10 "$TRUSTANT_URL/api/version" | jq -r '"\(.version) (\(.build))"' || echo unknown)"
+            {
+              jq -r '.stats | "### \(.expected) passed, \(.unexpected) failed, \(.flaky) flaky, \(.skipped) skipped"' "$results"
+              echo "Trustant \`$TRUSTANT_REF\`: $version"
+              echo
+              jq -r '.. | objects | select(has("specs")) | .specs[] | select(.ok == false) | "- ❌ \(.file): \(.title)"' "$results"
+            } >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo "### The test suite did not run" >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Show the Trustant log
+        if: failure()
+        run: tail -n 200 trustant/run.log || true
+
+      - name: Upload the report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testsuite-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            testsuite/playwright-report
+            testsuite/test-results
+            testsuite/results.json
+            trustant/start.log
+            trustant/run.log
+          if-no-files-found: ignore
