@@ -13,20 +13,22 @@ test.describe('Splash / provider choice', () => {
     await expect(page.locator('#versionText')).toHaveText(version);
   });
 
-  test('provider modal lists Cloud AI and Private AI (live)', async ({ page }) => {
+  test('provider modal lists Cloud AI, Private AI and MCP (live)', async ({ page }) => {
     await page.goto('/?choose=1');
     const modal = page.locator('#providerModal');
     await expect(modal).toBeVisible();
     await expect(modal.getByRole('heading', { name: 'Select your AI provider' })).toBeVisible();
     await expect(modal.getByRole('button', { name: /Cloud AI/ })).toBeVisible();
     await expect(modal.getByRole('button', { name: /Private AI/ })).toBeVisible();
+    await expect(modal.getByRole('button', { name: /MCP/ })).toBeVisible();
   });
 
   test('Sovereign AI card is shown only when regolo is enabled', async ({ page }) => {
     await mockApi(page, '/api/version', { version: 'Trustant v9.9.9', regolo: true });
     await page.goto('/?choose=1');
     await expect(page.locator('#providerTrustant')).toBeVisible();
-    await expect(page.locator('#providerGrid')).toHaveClass(/md:grid-cols-3/);
+    await expect(page.locator('#providerGrid > *')).toContainText(['Cloud AI', 'Sovereign AI', 'Private AI', 'MCP']);
+    await expect(page.locator('#providerGrid')).toHaveClass(/md:grid-cols-4/);
   });
 
   test('Sovereign AI card is removed when regolo is disabled', async ({ page }) => {
@@ -34,7 +36,22 @@ test.describe('Splash / provider choice', () => {
     await page.goto('/?choose=1');
     await expect(page.locator('#providerModal')).toBeVisible();
     await expect(page.locator('#providerTrustant')).toHaveCount(0);
-    await expect(page.locator('#providerGrid')).toHaveClass(/md:grid-cols-2/);
+    await expect(page.locator('#providerGrid > *')).toContainText(['Cloud AI', 'Private AI', 'MCP']);
+    await expect(page.locator('#providerGrid')).toHaveClass(/md:grid-cols-3/);
+  });
+
+  test('the MCP card explains how to connect Claude, Close returns to the choice', async ({ page }) => {
+    await page.goto('/?choose=1');
+    const card = page.locator('#providerModal').getByRole('button', { name: /MCP/ });
+    await expect(card).toBeVisible();
+    await card.click();
+    const modal = page.locator('#mcpModal');
+    await expect(modal.getByRole('heading', { name: 'Configure MCP' })).toBeVisible();
+    await expect(modal.locator('#mcpSteps li')).not.toHaveCount(0);
+    await expect(modal.locator('#mcpSteps')).toContainText('Enable MCP');
+    await modal.getByRole('button', { name: 'Close' }).click();
+    await expect(modal).toBeHidden();
+    await expect(page.locator('#providerModal')).toBeVisible();
   });
 
   test('an unconfigured workspace lands on the provider choice', async ({ page }) => {
