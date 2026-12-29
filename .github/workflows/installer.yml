@@ -1,0 +1,169 @@
+# Installs Trustant on the runner the way a user does
+# (`curl -sL get.trustant.ai | bash`), starts it, waits until port 8910 serves
+# the Trustant page, and runs this test suite against it.
+#
+# Only the `default` Playwright project runs: read-only API checks plus mocked
+# UI tests. The `e2e` project creates apps and spends AI credits.
+
+name: Installer test
+
+on:
+  workflow_dispatch:
+    inputs:
+      trustant_ref:
+        description: Trustant branch or tag to install (empty = default branch)
+        required: false
+        default: ''
+
+jobs:
+  installer:
+    # Native Ubuntu 24.04: the installer and start.sh take the native-Linux
+    # path (k3s on this host, no VM). Public-repo runners have 4 CPUs and
+    # 16 GB, which the installer requires.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      TRUSTANT_REF: ${{ inputs.trustant_ref }}
+      TRUSTANT_LOCAL_URL: http://127.0.0.1:8910
+      TRUSTANT_URL: http://trustant.127.0.0.1.nip.io:8910
+
+    steps:
+      - name: Checkout test suite
+        uses: actions/checkout@v7
+
+      # The installer refuses to run with less than 50 GB free, and the
+      # Trustant Serverless package (~4 GB), ollama and the k3s images need
+      # the room. None of what is removed is used by this job.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /usr/share/swift /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          if [[ -f /mnt/swapfile ]]; then
+            sudo swapoff /mnt/swapfile && sudo rm -f /mnt/swapfile || true
+          fi
+          df -h / /mnt 2>/dev/null || df -h /
+
+      # Trustant goes where there is most room: the home folder, or /mnt when
+      # the runner has its temporary disk there.
+      - name: Choose the install folder
+        run: |
+          PARENT="$HOME"
+          if [[ -d /mnt ]]; then
+            sudo mkdir -p /mnt/trustant-ci && sudo chown "$(id -u):$(id -g)" /mnt/trustant-ci
+            free_kb() { df -Pk "$1" | awk 'NR==2{print $4}'; }
+            if (( $(free_kb /mnt/trustant-ci) > $(free_kb "$HOME") )); then PARENT=/mnt/trustant-ci; fi
+          fi
+          echo "Installing in $PARENT/trustant ($(df -Ph "$PARENT" | awk 'NR==2{print $4}') free)"
+          echo "TRUSTANT_DIR=$PARENT/trustant" >>"$GITHUB_ENV"
+
+      # TRUSTANT_DIR (set above) skips the installer's folder question.
+      # `script` gives it a terminal: a runner has none, and the installer
+      # reads /dev/tty for `sudo -v` when its stdin is the curl pipe.
+      - name: Install Trustant (curl -sL get.trustant.ai | bash)
+        timeout-minutes: 20
+        run: |
+          script -qefc 'curl -sL get.trustant.ai | bash' /dev/null
+          # curl -s with a failed download gives bash an empty script: exit 0.
+          if [[ ! -x "$TRUSTANT_DIR/start.sh" ]]; then
+            echo "::error::the installer did not create $TRUSTANT_DIR/start.sh"
+            exit 1
+          fi
+          echo "Installed Trustant $(cat "$TRUSTANT_DIR/main/version.txt" 2>/dev/null) at $(git -C "$TRUSTANT_DIR" rev-parse --short HEAD)"
+
+      # A plain ./start.sh ends in ./run.sh in the foreground and never
+      # returns. -m provisions (k3s package, ollama, tools, setup.sh) and
+      # stops there; run.sh then serves :8910 in the background.
+      - name: Start Trustant
+        timeout-minutes: 45
+        working-directory: ${{ env.TRUSTANT_DIR }}
+        run: |
+          ./start.sh -m </dev/null
+          nohup ./run.sh </dev/null >run.log 2>&1 &
+          echo "run.sh started (pid $!)"
+
+      - name: Wait for the Trustant page on port 8910
+        run: |
+          # 127.0.0.1:8910 redirects to the trustant.<domain> host: -L follows it.
+          title() {
+            curl -fsSL --max-time 10 "$TRUSTANT_LOCAL_URL/" 2>/dev/null \
+              | tr -d '\n' | grep -oiE '<title>[^<]*</title>' | head -n1
+          }
+          for i in $(seq 1 120); do
+            TITLE="$(title || true)"
+            if grep -qi 'trustant' <<<"$TITLE"; then
+              echo "Port 8910 serves $TITLE after $((i * 5))s"
+              break
+            fi
+            sleep 5
+          done
+          if ! grep -qi 'trustant' <<<"${TITLE:-}"; then
+            echo "::error::port 8910 did not serve a page titled Trustant within 10 minutes (got: ${TITLE:-nothing})"
+            tail -n 200 "$TRUSTANT_DIR/run.log"
+            exit 1
+          fi
+          curl -fsS "$TRUSTANT_URL/api/version"; echo
+          # A first start still prepares the workspace: the smoke tests want it done.
+          for _ in $(seq 1 60); do
+            if [[ "$(curl -fsS "$TRUSTANT_URL/api/initstatus" | jq -r .initializing)" == "false" ]]; then
+              echo "Workspace initialized"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::the workspace is still initializing after 5 minutes"
+          tail -n 200 "$TRUSTANT_DIR/run.log"
+          exit 1
+
+      # A fresh install has no AI provider, which the smoke test
+      # `GET /api/configuration returns a configured provider` rejects. The
+      # default project never calls a model, so a placeholder is enough.
+      - name: Seed a placeholder provider
+        run: |
+          WS="$TRUSTANT_DIR/workspace/trustant.json"
+          [[ -s "$WS" ]] || echo '{}' >"$WS"
+          jq '.provider = "private" | .pi = {"default": "ci-model"}' "$WS" >"$WS.tmp" && mv "$WS.tmp" "$WS"
+          curl -fsS "$TRUSTANT_URL/api/configuration" \
+            | jq -e '.provider == "private" and .pi.default == "ci-model"' >/dev/null
+          echo "Provider seeded in $WS"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install the test suite
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run the test suite (default project)
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: results.json
+        run: npx playwright test --project=default --reporter=list,html,json
+
+      - name: Summary
+        if: always()
+        run: |
+          if [[ -f results.json ]]; then
+            jq -r '.stats | "### Installer test: \(.expected) passed, \(.unexpected) failed, \(.flaky) flaky, \(.skipped) skipped"' results.json >>"$GITHUB_STEP_SUMMARY"
+            jq -r '[.. | objects | select(has("specs")) | .specs[] | select(.ok == false) | "- ❌ \(.file): \(.title)"] | .[]' results.json >>"$GITHUB_STEP_SUMMARY" || true
+          else
+            echo "### The test suite did not run" >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-test-${{ github.run_id }}
+          path: |
+            playwright-report
+            test-results
+            results.json
+            ${{ env.TRUSTANT_DIR }}/run.log
+            ${{ env.TRUSTANT_DIR }}/start.log
+          if-no-files-found: ignore

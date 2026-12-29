@@ -66,6 +66,20 @@ clear message if the app is not reachable.
 | `E2E_TRACE` | `0` | `1` records a Playwright trace of the e2e (debug only: saving it can hang at the end) |
 | `E2E_RETRIES` | `0` | Retries of the e2e (each retry is another full AI run) |
 
+## Installer test on GitHub Actions
+
+[.github/workflows/installer.yml](.github/workflows/installer.yml) is started by hand
+(**Actions → Installer test → Run workflow**, or `gh workflow run installer.yml`). On an Ubuntu runner it:
+
+1. installs Trustant with `curl -sL get.trustant.ai | bash`
+   (the optional `trustant_ref` input selects a branch or tag);
+2. starts it with `./start.sh -m`, then `./run.sh` in the background;
+3. waits until port 8910 serves a page titled *Trustant* and the workspace is initialized;
+4. seeds a placeholder AI provider, because a fresh install has none;
+5. runs the `default` project and uploads the report and the Trustant logs.
+
+The `e2e` project does not run there.
+
 ## Projects and safety
 
 The suite has two Playwright projects:
