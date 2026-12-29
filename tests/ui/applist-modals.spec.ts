@@ -9,7 +9,8 @@ test.describe('Add App modal (New application from a starter)', () => {
     await expect(page.locator('#appCount')).toHaveText('4 applications');
     await page.getByRole('button', { name: 'Add App' }).click();
     await expect(page.locator('#addModal')).toBeVisible();
-    await expect(page.locator('#starterLoading')).toHaveCount(0);
+    // The starters fill the form when they load, so wait for them first.
+    await expect(page.locator('input[name="starterChoice"]')).toHaveCount(3);
   });
 
   test('lists starters plus "My Application Starter"', async ({ page }) => {
