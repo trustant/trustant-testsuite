@@ -4,12 +4,12 @@ Playwright test suite for **Trustant Desktop**, the private AI workbench served 
 
 ## How to run the tests
 
-Trustant must already be running on port 8910.
+Trustant must already be running on port 8910. You need Node.js 20 or later.
 
 ```bash
 npm install
 
-# Safe suite (API + UI, never changes your workspace), about 2 min
+# Safe suite (API + UI, never changes your workspace), about 1 min
 PW_CHANNEL=chrome npm test
 
 # Real full-stack e2e: trureact app with PostgreSQL, Redis, S3 and Milvus
@@ -23,7 +23,8 @@ npm run report
 `PW_CHANNEL=chrome` uses your installed Google Chrome. Without it, run `npx playwright install chromium` first.
 `caffeinate -i` keeps the Mac awake during the long e2e run. See [Configuration](#configuration) for all options.
 
-Latest results: **70/70** default tests and the **full-stack e2e** passed. See [Results.md](Results.md).
+Latest results: **80/80** default tests passed on Trustant v1.1.0. The **full-stack e2e** last passed on v1.0.3.
+See [Results.md](Results.md).
 
 `http://localhost:8910` (forwarded from the Lima VM) redirects to
 `http://trustant.127.0.0.1.nip.io:8910/`, and the suite talks to that host directly.
@@ -100,8 +101,9 @@ The suite has two Playwright projects:
 ### Splash and provider choice: [tests/ui/splash.spec.ts](tests/ui/splash.spec.ts)
 
 - Logo, title and the live version.
-- The provider modal shows Cloud AI and Private AI (live, using `?choose=1`).
-- The Sovereign AI card appears only when `regolo` is enabled, and the grid switches between 3 and 2 columns.
+- The provider modal shows Cloud AI, Private AI and the MCP card (live, using `?choose=1`).
+- The Sovereign AI card appears only when `regolo` is enabled: 4 cards with it, 3 without.
+- The MCP card opens Configure MCP with its steps, and Close returns to the provider choice.
 - An unconfigured workspace lands on the provider choice.
 - A provider with no default model is sent to `configure.html?setup=1`.
 - The splash waits for workspace initialization and shows the file count meanwhile.
@@ -154,7 +156,15 @@ The suite has two Playwright projects:
   - invalid names and duplicate names (case-insensitive) are rejected;
   - creating sends `{name, repo, templates: "trustable-ai/trureact-templates"}`;
   - server errors are shown;
-  - Cancel resets the form.
+  - Cancel resets the form, and a click outside does not close it.
+- **Add App → Import from Lovable:**
+  - it explains the import and swaps the starter list for a repository;
+  - creating sends `source: "lovable"` and shows the import report;
+  - a repository that is not a Lovable project is reported;
+  - switching modes keeps what was typed in each.
+- **Add App → From a template:** offered only when applications are published.
+- **Publish:** after a failure, Change settings reopens the form with the stored host and user. The stored
+  password may stay empty only for that host and user. A success does not offer it.
 - **Undeploy:** cancel, confirm (payload and output shown) and failure.
 - **Delete:** cancel, and confirm sends `DELETE /api/repo`.
 - **Edit (launch):**

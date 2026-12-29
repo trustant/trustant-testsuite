@@ -1,11 +1,13 @@
 # Test results
 
-Results of the Playwright suite against **Trustant Desktop v1.0.3** (build `local_26.330.1045`) at
-`http://trustant.127.0.0.1.nip.io:8910`, run on macOS with Google Chrome (`PW_CHANNEL=chrome`).
+Results of the Playwright suite against **Trustant Desktop** at `http://trustant.127.0.0.1.nip.io:8910`,
+run on macOS with Google Chrome (`PW_CHANNEL=chrome`). The default suite ran against **v1.1.0**
+(build `local_26.363.1555`). The full-stack e2e last ran against **v1.0.3** (build `local_26.330.1045`)
+and has not been run on v1.1.0 yet.
 
 | Suite | Command | Tests | Result | Duration | Date |
 | --- | --- | --- | --- | --- | --- |
-| Default (API + UI, safe) | `npm test` | 70 | ✅ 70 passed, 0 failed, 0 flaky | 1.7 min | 2026-11-27 |
+| Default (API + UI, safe) | `npm test` | 80 | ✅ 80 passed, 0 failed, 0 flaky | 35 s | 2026-12-29 |
 | Full-stack e2e | `npm run test:e2e` | 1 | ✅ 1 passed | 6.4 min | 2026-11-27 |
 
 ## How to run the tests
@@ -17,7 +19,7 @@ cd trustant-testsuite
 npm install
 
 # Safe suite: read-only API checks plus UI tests with every state-changing call mocked.
-# It never changes your workspace. About 2 minutes.
+# It never changes your workspace. About 1 minute.
 PW_CHANNEL=chrome npm test
 
 # Real full-stack e2e: creates a trureact app, drives the AI agent, checks
@@ -94,107 +96,116 @@ History of the e2e runs while the test was being built:
 | 4–8 | ❌ timeout | **All four services were OK every time.** The test then hung: first on screenshots of pages embedding the Vite app, then on saving the Playwright trace (it waits on the chat's never-ending stream). Screenshots and tracing are now off for e2e, cleanup uses a fresh tab |
 | 9 | ✅ | Passed in 6.4 min |
 
-## Default suite: 70/70 passed
+## Default suite: 80/80 passed
 
-Run on 2026-11-27 with `PW_CHANNEL=chrome npm test` (6 workers, 1.7 min).
+Run on 2026-12-29 with `PW_CHANNEL=chrome npm test` (Playwright 1.66.1, 35 s).
 
 ### [tests/api/smoke.spec.ts](tests/api/smoke.spec.ts): 14/14 passed
 
 | Group | Test | Result | Time |
 | --- | --- | --- | --- |
-| API smoke (read-only) | localhost:8910 redirects to the trustant.<domain> host | ✅ passed | 0.1 s |
-| API smoke (read-only) | GET / serves the Trustant splash page | ✅ passed | 0.3 s |
-| API smoke (read-only) | GET /login.html is served | ✅ passed | 0.2 s |
-| API smoke (read-only) | GET /configure.html is served | ✅ passed | 0.2 s |
-| API smoke (read-only) | GET /applist.html is served | ✅ passed | 0.2 s |
-| API smoke (read-only) | GET /app.html is served | ✅ passed | 0.3 s |
-| API smoke (read-only) | GET /api/version reports version and build | ✅ passed | 0.1 s |
-| API smoke (read-only) | GET /api/status exposes a consistent model catalog | ✅ passed | 0.2 s |
-| API smoke (read-only) | GET /api/initstatus reports the workspace is not initializing | ✅ passed | 0.1 s |
-| API smoke (read-only) | GET /api/auth/session reports whether auth is enabled | ✅ passed | 0.1 s |
-| API smoke (read-only) | GET /api/starters lists the trureact starter with its templates | ✅ passed | 0.1 s |
-| API smoke (read-only) | GET /api/repo lists applications as {name, repo} | ✅ passed | 0.1 s |
-| API smoke (read-only) | GET /api/configuration returns a configured provider | ✅ passed | 0.0 s |
-| API smoke (read-only) | unknown API path is not a 2xx | ✅ passed | 0.1 s |
+| API smoke (read-only) | localhost:8910 redirects to the trustant.<domain> host | ✅ passed | 0.0 s |
+| API smoke (read-only) | GET / serves the Trustant splash page | ✅ passed | 5.0 s |
+| API smoke (read-only) | GET /login.html is served | ✅ passed | 5.0 s |
+| API smoke (read-only) | GET /configure.html is served | ✅ passed | 5.0 s |
+| API smoke (read-only) | GET /applist.html is served | ✅ passed | 5.0 s |
+| API smoke (read-only) | GET /app.html is served | ✅ passed | 5.0 s |
+| API smoke (read-only) | GET /api/version reports version and build | ✅ passed | 5.0 s |
+| API smoke (read-only) | GET /api/status exposes a consistent model catalog | ✅ passed | 5.6 s |
+| API smoke (read-only) | GET /api/initstatus reports the workspace is not initializing | ✅ passed | 5.0 s |
+| API smoke (read-only) | GET /api/auth/session reports whether auth is enabled | ✅ passed | 5.0 s |
+| API smoke (read-only) | GET /api/starters lists the trureact starter with its templates | ✅ passed | 5.6 s |
+| API smoke (read-only) | GET /api/repo lists applications as {name, repo} | ✅ passed | 5.0 s |
+| API smoke (read-only) | GET /api/configuration returns a configured provider | ✅ passed | 5.0 s |
+| API smoke (read-only) | unknown API path is not a 2xx | ✅ passed | 5.0 s |
 
-### [tests/ui/applist-modals.spec.ts](tests/ui/applist-modals.spec.ts): 18/18 passed
+### [tests/ui/applist-modals.spec.ts](tests/ui/applist-modals.spec.ts): 27/27 passed
 
 | Group | Test | Result | Time |
 | --- | --- | --- | --- |
-| Add App modal (New application from a starter) | lists starters plus "My Application Starter" | ✅ passed | 11.0 s |
-| Add App modal (New application from a starter) | choosing trureact locks the repository and proposes the name | ✅ passed | 11.2 s |
-| Add App modal (New application from a starter) | "My Application Starter" unlocks the repository field | ✅ passed | 12.6 s |
-| Add App modal (New application from a starter) | a typed name is not overwritten by a later starter choice | ✅ passed | 12.2 s |
-| Add App modal (New application from a starter) | rejects invalid name "abc" | ✅ passed | 12.2 s |
-| Add App modal (New application from a starter) | rejects invalid name "1startsdigit" | ✅ passed | 11.5 s |
-| Add App modal (New application from a starter) | rejects invalid name "has-dash1" | ✅ passed | 9.7 s |
-| Add App modal (New application from a starter) | rejects invalid name "waytoolongapplicationname1" | ✅ passed | 10.3 s |
-| Add App modal (New application from a starter) | rejects a duplicate name (case-insensitive) | ✅ passed | 9.5 s |
-| Add App modal (New application from a starter) | creates a trureact app with its templates repository | ✅ passed | 11.1 s |
-| Add App modal (New application from a starter) | shows a server-side creation error | ✅ passed | 10.0 s |
-| Add App modal (New application from a starter) | Cancel closes and resets the form | ✅ passed | 9.0 s |
-| Per-application modals (mocked) | Undeploy: cancel does nothing, confirm calls the API | ✅ passed | 7.3 s |
-| Per-application modals (mocked) | Undeploy: failure is reported | ✅ passed | 6.9 s |
-| Per-application modals (mocked) | Delete: cancel, then confirm sends DELETE /api/repo | ✅ passed | 7.8 s |
-| Per-application modals (mocked) | Edit: a launch error is shown in the launch modal | ✅ passed | 6.9 s |
-| Per-application modals (mocked) | Edit: streamed launch progress reaches 100% and opens the editor | ✅ passed | 6.6 s |
-| Per-application modals (mocked) | Env opens the per-app configuration page | ✅ passed | 6.2 s |
+| Add App modal (New application from a starter) | lists starters plus "My Application Starter" | ✅ passed | 1.2 s |
+| Add App modal (New application from a starter) | choosing trureact locks the repository and proposes the name | ✅ passed | 1.2 s |
+| Add App modal (New application from a starter) | "My Application Starter" unlocks the repository field | ✅ passed | 1.1 s |
+| Add App modal (New application from a starter) | a typed name is not overwritten by a later starter choice | ✅ passed | 1.1 s |
+| Add App modal (New application from a starter) | rejects invalid name "abc" | ✅ passed | 1.2 s |
+| Add App modal (New application from a starter) | rejects invalid name "1startsdigit" | ✅ passed | 1.2 s |
+| Add App modal (New application from a starter) | rejects invalid name "has-dash1" | ✅ passed | 1.3 s |
+| Add App modal (New application from a starter) | rejects invalid name "waytoolongapplicationname1" | ✅ passed | 1.3 s |
+| Add App modal (New application from a starter) | rejects a duplicate name (case-insensitive) | ✅ passed | 1.4 s |
+| Add App modal (New application from a starter) | creates a trureact app with its templates repository | ✅ passed | 1.6 s |
+| Add App modal (New application from a starter) | shows a server-side creation error | ✅ passed | 1.4 s |
+| Add App modal (New application from a starter) | Cancel closes and resets the form | ✅ passed | 1.1 s |
+| Add App modal (New application from a starter) | a click outside does not close it | ✅ passed | 1.2 s |
+| Add App modal (Import from Lovable) | explains the import and swaps the starter list for a repository | ✅ passed | 1.2 s |
+| Add App modal (Import from Lovable) | sends source "lovable" and shows the import report | ✅ passed | 1.4 s |
+| Add App modal (Import from Lovable) | a repository that is not a Lovable project is reported | ✅ passed | 1.4 s |
+| Add App modal (Import from Lovable) | switching modes keeps what was typed in each | ✅ passed | 1.5 s |
+| Add App modal (From a template) | is hidden when no applications are published | ✅ passed | 1.2 s |
+| Add App modal (From a template) | is offered when applications are published | ✅ passed | 1.2 s |
+| Per-application modals (mocked) | Undeploy: cancel does nothing, confirm calls the API | ✅ passed | 1.4 s |
+| Per-application modals (mocked) | Undeploy: failure is reported | ✅ passed | 1.4 s |
+| Per-application modals (mocked) | Delete: cancel, then confirm sends DELETE /api/repo | ✅ passed | 1.5 s |
+| Per-application modals (mocked) | Edit: a launch error is shown in the launch modal | ✅ passed | 1.4 s |
+| Per-application modals (mocked) | Edit: streamed launch progress reaches 100% and opens the editor | ✅ passed | 1.1 s |
+| Per-application modals (mocked) | Publish: Change settings after a failure reopens the stored settings | ✅ passed | 1.3 s |
+| Per-application modals (mocked) | Publish: a successful publish does not offer Change settings | ✅ passed | 1.2 s |
+| Per-application modals (mocked) | Env opens the per-app configuration page | ✅ passed | 1.1 s |
 
 ### [tests/ui/applist.spec.ts](tests/ui/applist.spec.ts): 13/13 passed
 
 | Group | Test | Result | Time |
 | --- | --- | --- | --- |
-| Application list (live, read-only) | renders every application returned by /api/repo | ✅ passed | 9.0 s |
-| Application list (live, read-only) | shows the release tag from /api/version | ✅ passed | 5.8 s |
-| Application list (mocked data) | summary metrics count production, development and repos | ✅ passed | 6.3 s |
-| Application list (mocked data) | list view is the default and sorts by name | ✅ passed | 5.9 s |
-| Application list (mocked data) | grid view renders cards with actions | ✅ passed | 6.3 s |
-| Application list (mocked data) | sort by repository | ✅ passed | 5.2 s |
-| Application list (mocked data) | search filters by name and repository | ✅ passed | 9.4 s |
-| Application list (mocked data) | production / development filters | ✅ passed | 6.5 s |
-| Application list (mocked data) | License link opens the legal modal | ✅ passed | 6.4 s |
-| Application list edge cases | empty workspace | ✅ passed | 5.1 s |
-| Application list edge cases | backend failure shows an error | ✅ passed | 5.2 s |
-| Application list edge cases | operator message from /api/status is shown as a banner | ✅ passed | 5.8 s |
-| Application list edge cases | unconfigured workspace redirects to the splash | ✅ passed | 4.1 s |
+| Application list (live, read-only) | renders every application returned by /api/repo | ✅ passed | 6.3 s |
+| Application list (live, read-only) | shows the release tag from /api/version | ✅ passed | 6.0 s |
+| Application list (mocked data) | summary metrics count production, development and repos | ✅ passed | 0.9 s |
+| Application list (mocked data) | list view is the default and sorts by name | ✅ passed | 1.0 s |
+| Application list (mocked data) | grid view renders cards with actions | ✅ passed | 1.0 s |
+| Application list (mocked data) | sort by repository | ✅ passed | 0.9 s |
+| Application list (mocked data) | search filters by name and repository | ✅ passed | 1.0 s |
+| Application list (mocked data) | production / development filters | ✅ passed | 1.1 s |
+| Application list (mocked data) | License link opens the legal modal | ✅ passed | 1.0 s |
+| Application list edge cases | empty workspace | ✅ passed | 0.9 s |
+| Application list edge cases | backend failure shows an error | ✅ passed | 0.9 s |
+| Application list edge cases | operator message from /api/status is shown as a banner | ✅ passed | 1.0 s |
+| Application list edge cases | unconfigured workspace redirects to the splash | ✅ passed | 0.7 s |
 
 ### [tests/ui/login.spec.ts](tests/ui/login.spec.ts): 9/9 passed
 
 | Group | Test | Result | Time |
 | --- | --- | --- | --- |
-| Login page | renders the sign-in form | ✅ passed | 3.5 s |
-| Login page | shows the server error and clears the password on failure | ✅ passed | 4.8 s |
-| Login page | redirects to the safe "next" path on success | ✅ passed | 4.8 s |
-| Login page | ignores an off-site "next" and goes to / | ✅ passed | 5.1 s |
-| Authentication gate | a 401 session redirects applist to login with "next" | ✅ passed | 5.9 s |
-| Authentication gate | Logout is shown only when auth is enabled | ✅ passed | 5.5 s |
-| Authentication gate | Logout is hidden when auth is disabled | ✅ passed | 5.7 s |
-| Authentication gate | Logout posts to /api/auth/logout and returns to login | ✅ passed | 12.2 s |
-| Authentication gate | effectful calls carry the CSRF header when auth is enabled | ✅ passed | 7.3 s |
+| Login page | renders the sign-in form | ✅ passed | 0.9 s |
+| Login page | shows the server error and clears the password on failure | ✅ passed | 1.0 s |
+| Login page | redirects to the safe "next" path on success | ✅ passed | 1.0 s |
+| Login page | ignores an off-site "next" and goes to / | ✅ passed | 1.0 s |
+| Authentication gate | a 401 session redirects applist to login with "next" | ✅ passed | 1.0 s |
+| Authentication gate | Logout is shown only when auth is enabled | ✅ passed | 1.0 s |
+| Authentication gate | Logout is hidden when auth is disabled | ✅ passed | 1.0 s |
+| Authentication gate | Logout posts to /api/auth/logout and returns to login | ✅ passed | 1.2 s |
+| Authentication gate | effectful calls carry the CSRF header when auth is enabled | ✅ passed | 1.2 s |
 
 ### [tests/ui/provider.spec.ts](tests/ui/provider.spec.ts): 9/9 passed
 
 | Group | Test | Result | Time |
 | --- | --- | --- | --- |
-| Private AI provider dialog | focuses the base URL field | ✅ passed | 5.8 s |
-| Private AI provider dialog | rejects invalid endpoint "" | ✅ passed | 6.3 s |
-| Private AI provider dialog | rejects invalid endpoint "not a url" | ✅ passed | 5.8 s |
-| Private AI provider dialog | rejects invalid endpoint "http://host:8000" | ✅ passed | 5.8 s |
-| Private AI provider dialog | rejects invalid endpoint "ftp://host/v1" | ✅ passed | 5.0 s |
-| Private AI provider dialog | reports a discovery failure | ✅ passed | 5.7 s |
-| Private AI provider dialog | reports an endpoint with no models | ✅ passed | 6.0 s |
-| Private AI provider dialog | https endpoint without key asks for confirmation | ✅ passed | 5.8 s |
-| Private AI provider dialog | Cancel returns to the provider choice | ✅ passed | 5.5 s |
+| Private AI provider dialog | focuses the base URL field | ✅ passed | 0.9 s |
+| Private AI provider dialog | rejects invalid endpoint "" | ✅ passed | 1.0 s |
+| Private AI provider dialog | rejects invalid endpoint "not a url" | ✅ passed | 1.0 s |
+| Private AI provider dialog | rejects invalid endpoint "http://host:8000" | ✅ passed | 1.2 s |
+| Private AI provider dialog | rejects invalid endpoint "ftp://host/v1" | ✅ passed | 1.3 s |
+| Private AI provider dialog | reports a discovery failure | ✅ passed | 1.1 s |
+| Private AI provider dialog | reports an endpoint with no models | ✅ passed | 1.1 s |
+| Private AI provider dialog | https endpoint without key asks for confirmation | ✅ passed | 1.8 s |
+| Private AI provider dialog | Cancel returns to the provider choice | ✅ passed | 1.1 s |
 
-### [tests/ui/splash.spec.ts](tests/ui/splash.spec.ts): 7/7 passed
+### [tests/ui/splash.spec.ts](tests/ui/splash.spec.ts): 8/8 passed
 
 | Group | Test | Result | Time |
 | --- | --- | --- | --- |
-| Splash / provider choice | shows logo, title and the live version | ✅ passed | 5.5 s |
-| Splash / provider choice | provider modal lists Cloud AI and Private AI (live) | ✅ passed | 5.7 s |
-| Splash / provider choice | Sovereign AI card is shown only when regolo is enabled | ✅ passed | 6.0 s |
-| Splash / provider choice | Sovereign AI card is removed when regolo is disabled | ✅ passed | 4.7 s |
-| Splash / provider choice | an unconfigured workspace lands on the provider choice | ✅ passed | 4.3 s |
-| Splash / provider choice | a provider without a default model is sent to configure setup | ✅ passed | 4.5 s |
-| Splash / provider choice | waits for workspace initialization before booting | ✅ passed | 4.0 s |
-
+| Splash / provider choice | shows logo, title and the live version | ✅ passed | 6.0 s |
+| Splash / provider choice | provider modal lists Cloud AI, Private AI and MCP (live) | ✅ passed | 1.0 s |
+| Splash / provider choice | Sovereign AI card is shown only when regolo is enabled | ✅ passed | 1.0 s |
+| Splash / provider choice | Sovereign AI card is removed when regolo is disabled | ✅ passed | 1.0 s |
+| Splash / provider choice | the MCP card explains how to connect Claude, Close returns to the choice | ✅ passed | 1.0 s |
+| Splash / provider choice | an unconfigured workspace lands on the provider choice | ✅ passed | 1.0 s |
+| Splash / provider choice | a provider without a default model is sent to configure setup | ✅ passed | 0.9 s |
+| Splash / provider choice | waits for workspace initialization before booting | ✅ passed | 2.2 s |
