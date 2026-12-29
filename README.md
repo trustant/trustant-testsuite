@@ -228,6 +228,16 @@ tests/
   e2e/trureact-fullstack.spec.ts
 ```
 
+## GitHub workflow
+
+[.github/workflows/testsuite.yml](.github/workflows/testsuite.yml) installs Trustant from its sources on a
+GitHub runner and runs the safe suite against it. It uses no AI model and no secrets, and it does not run
+the full-stack e2e.
+
+- It runs on every pull request and on `main`, unless only Markdown files changed, against Trustant's `main`.
+- To test another Trustant branch or tag: **Actions → Test Suite → Run workflow** (needs Write access).
+- The run page shows the summary. The HTML report and the Trustant logs are attached as an artifact.
+
 ## Writing new tests
 
 - Import `test` and `expect` from `fixtures/test.ts` in UI tests, so the safety guard is active.
